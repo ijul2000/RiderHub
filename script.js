@@ -2,6 +2,7 @@ let pendingPayload = null;
     let pendingActionType = '';
     let chartPlatformBar;
     let masterCachedHistoryLogs = [];
+    let monthlyEarningBuckets = []; // BARU: baki Net Earning per bulan+tahun selepas withdrawal ditolak ikut FIFO
     let lastFilteredLogs = []; // BARU: simpan senarai terkini yang dah difilter, dipakai oleh modal "Lihat Semua"
 
     // BARU: kira & papar duit dalam UNIT SEN (integer) sepenuhnya — elak terus isu floating-point
@@ -82,6 +83,7 @@ let pendingPayload = null;
         console.log("RIDERHUB_DEBUG history count:", (res.history || []).length);
         masterCachedHistoryLogs = res.history || [];
         buildYearFilterDropdowns();
+        computeMonthlyEarningBuckets_(); // BARU: tolak withdrawal dari bulan paling lama (FIFO)
         syncDashboardCalculations();
       }).catch(function(err) {
         showToast("Failed to load data: " + err, "error");
@@ -103,28 +105,68 @@ let pendingPayload = null;
       });
     }
 
-    // BARU: EARNINGS (ALL TIME) — jumlah keseluruhan semua bulan, semua tahun, semua platform.
-    // Formula sama seperti paparan ALL platform pada section EARNINGS, tetapi TIDAK baca filter PERIOD/Platform.
-    function calculateEarningsAllTime_() {
-      let rawNet = 0, tips = 0, tipReceived = 0, incentive = 0, fuel = 0, saving = 0, loan = 0, lain = 0;
+    // BARU: WITHDRAW ikut FIFO — setiap bulan+tahun ada "baldi" Net Earning (Net Earning + Tip + Incentive).
+    // SEMUA withdrawal (Fuel/Saving/Loan/Lain-Lain, tak kira bulan ia direkod) dikumpul jadi satu pool,
+    // kemudian ditolak dari bulan PALING LAMA dahulu. Contoh: Jan 200, Feb 200, Mar 200, withdrawal 400
+    // (Apr) -> Jan = 0, Feb = 0, Mar = 200 (kekal).
+    // Jika withdrawal melebihi jumlah semua baldi, baki lebihan ditolak pada bulan PALING BARU (jadi negatif).
+    function computeMonthlyEarningBuckets_() {
+      let monthMap = {};
+      let poolCents = 0;
       masterCachedHistoryLogs.forEach(log => {
-        rawNet += log.netEarningRaw || 0;
-        tips += log.tipsRaw || 0;
+        let key = log.year * 100 + log.month;
+        if (!monthMap[key]) monthMap[key] = { year: log.year, month: log.month, grossCents: 0 };
+        monthMap[key].grossCents += toCents_(log.netEarningRaw) + toCents_(log.tipsRaw);
+        poolCents += toCents_(log.fuelRaw) + toCents_(log.savingRaw) + toCents_(log.loanRaw) + toCents_(log.lainRaw);
+      });
+
+      let months = Object.keys(monthMap).map(k => monthMap[k]).sort(function(a, b) {
+        return (a.year * 100 + a.month) - (b.year * 100 + b.month);
+      });
+
+      months.forEach(m => {
+        let used = Math.min(Math.max(m.grossCents, 0), poolCents);
+        m.usedCents = used;
+        m.remainingCents = m.grossCents - used;
+        poolCents -= used;
+      });
+
+      if (months.length > 0 && poolCents > 0) {
+        let latest = months[months.length - 1];
+        latest.usedCents += poolCents;
+        latest.remainingCents -= poolCents;
+      }
+
+      monthlyEarningBuckets = months.map(m => ({
+        year: m.year,
+        month: m.month,
+        gross: m.grossCents / 100,
+        used: m.usedCents / 100,
+        remaining: m.remainingCents / 100
+      }));
+    }
+
+    // Jumlahkan baki (Net Earning) & used (Expense) bulan/tahun yang sepadan dengan filter
+    function sumEarningBucketsForPeriod_(selectedMonth, selectedYear) {
+      let remainingCents = 0, usedCents = 0;
+      monthlyEarningBuckets.forEach(m => {
+        if (selectedMonth !== "ALL" && String(m.month) !== selectedMonth) return;
+        if (selectedYear !== "ALL" && String(m.year) !== selectedYear) return;
+        remainingCents += toCents_(m.remaining);
+        usedCents += toCents_(m.used);
+      });
+      return { remaining: remainingCents / 100, used: usedCents / 100 };
+    }
+
+    // EARNINGS (ALL TIME) — jumlah semua bulan, tahun & platform, tak terjejas oleh filter
+    function calculateEarningsAllTime_() {
+      let tipReceived = 0, incentive = 0;
+      masterCachedHistoryLogs.forEach(log => {
         tipReceived += log.tipReceivedRaw || 0;
         incentive += log.incentiveRaw || 0;
-        fuel += log.fuelRaw || 0;
-        saving += log.savingRaw || 0;
-        loan += log.loanRaw || 0;
-        lain += log.lainRaw || 0;
       });
-      const expense = fuel + saving + loan + lain;
-      const net = (rawNet + tips) - expense; // Net Earning termasuk Tip/Incentive, tolak Expense (sama macam section EARNINGS)
-      return {
-        net: toCents_(net) / 100,
-        tipReceived: tipReceived,
-        incentive: incentive,
-        expense: expense
-      };
+      const all = sumEarningBucketsForPeriod_("ALL", "ALL");
+      return { net: all.remaining, tipReceived: tipReceived, incentive: incentive, expense: all.used };
     }
 
     function syncDashboardCalculations() {
@@ -143,14 +185,13 @@ let pendingPayload = null;
 
       let uniqueWorkingDates = {};
       let filteredLogs;
-      let tipsSum = 0, tipReceivedSum = 0, incentiveSum = 0, fuelSum = 0, savingSum = 0, loanSum = 0, lainSum = 0;
+      let tipsSum = 0, tipReceivedSum = 0, incentiveSum = 0;
       let grabEarningSum = 0, shopeeEarningSum = 0, foodpandaEarningSum = 0;
       let netEarningResult = 0, totalExpenseSum = 0;
       let showBlankExpenseAllocation = false;
 
       if (selectedPlatform === "ALL") {
         // ---- PAPARAN ALL PLATFORMS (kekal seperti asal) ----
-        let rawNetEarningSum = 0;
 
         filteredLogs = periodLogs.filter(log => {
           if (log.type === "Deposit") uniqueWorkingDates[log.date] = true;
@@ -158,14 +199,9 @@ let pendingPayload = null;
         });
 
         filteredLogs.forEach(log => {
-          rawNetEarningSum += log.netEarningRaw;
           tipsSum += log.tipsRaw;
           tipReceivedSum += log.tipReceivedRaw || 0;
           incentiveSum += log.incentiveRaw || 0;
-          fuelSum += log.fuelRaw;
-          savingSum += log.savingRaw || 0;
-          loanSum += log.loanRaw || 0;
-          lainSum += log.lainRaw || 0;
 
           if (log.type === "Deposit") {
             if (log.category === "GrabFood") { grabEarningSum += log.netEarningRaw; }
@@ -174,12 +210,10 @@ let pendingPayload = null;
           }
         });
 
-        // BARU: Net Earning kini termasuk Tip Received sekali
-        rawNetEarningSum += tipsSum;
-
-        // Expense = Fuel + Saving + Loan + Lain-Lain (withdrawal sebenar ikut tarikh direkod)
-        totalExpenseSum = fuelSum + savingSum + loanSum + lainSum;
-        netEarningResult = rawNetEarningSum - totalExpenseSum;
+        // Net Earning (period) = baki selepas withdrawal ditolak FIFO dari bulan paling lama; Expense = jumlah yang ditolak
+        const periodBuckets = sumEarningBucketsForPeriod_(selectedMonth, selectedYear);
+        netEarningResult = periodBuckets.remaining;
+        totalExpenseSum = periodBuckets.used;
 
         let netEarningCents_ = toCents_(netEarningResult);
         netEarningResult = netEarningCents_ / 100;
