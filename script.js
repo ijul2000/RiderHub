@@ -106,43 +106,46 @@ let pendingPayload = null;
     }
 
     // BARU: WITHDRAW ikut FIFO — setiap bulan+tahun ada "baldi" Net Earning (Net Earning + Tip + Incentive).
-    // SEMUA withdrawal (Fuel/Saving/Loan/Lain-Lain, tak kira bulan ia direkod) dikumpul jadi satu pool,
-    // kemudian ditolak dari bulan PALING LAMA dahulu. Contoh: Jan 200, Feb 200, Mar 200, withdrawal 400
-    // (Apr) -> Jan = 0, Feb = 0, Mar = 200 (kekal).
-    // Jika withdrawal melebihi jumlah semua baldi, baki lebihan ditolak pada bulan PALING BARU (jadi negatif).
+    // Setiap withdrawal ditolak dari baldi bulan PALING LAMA yang masih ada baki, kemudian bulan seterusnya
+    // sehingga cukup. Contoh: Jan 200, Feb 200, Mar 200, withdrawal 400 (Apr) -> Net Earning Jan = 0, Feb = 0, Mar = 200.
+    // - Net Earning (period)  = baki baldi bulan tersebut selepas FIFO.
+    // - Expense (period)      = withdrawal yang DIDAFTARKAN pada bulan tersebut (kekal di bulan daftar, contoh Apr = 400).
+    // - Jika semua baldi dah habis, baki withdrawal yang tak cukup kekal ditolak pada bulan ia didaftarkan.
     function computeMonthlyEarningBuckets_() {
       let monthMap = {};
-      let poolCents = 0;
+      let withdrawals = [];
       masterCachedHistoryLogs.forEach(log => {
         let key = log.year * 100 + log.month;
-        if (!monthMap[key]) monthMap[key] = { year: log.year, month: log.month, grossCents: 0 };
+        if (!monthMap[key]) monthMap[key] = { year: log.year, month: log.month, key: key, grossCents: 0, withdrawCents: 0 };
         monthMap[key].grossCents += toCents_(log.netEarningRaw) + toCents_(log.tipsRaw);
-        poolCents += toCents_(log.fuelRaw) + toCents_(log.savingRaw) + toCents_(log.loanRaw) + toCents_(log.lainRaw);
+        let w = toCents_(log.fuelRaw) + toCents_(log.savingRaw) + toCents_(log.loanRaw) + toCents_(log.lainRaw);
+        if (w > 0) {
+          monthMap[key].withdrawCents += w;
+          withdrawals.push({ key: key, rowIndex: log.rowIndex || 0, cents: w });
+        }
       });
 
-      let months = Object.keys(monthMap).map(k => monthMap[k]).sort(function(a, b) {
-        return (a.year * 100 + a.month) - (b.year * 100 + b.month);
-      });
+      let months = Object.keys(monthMap).map(k => monthMap[k]).sort(function(a, b) { return a.key - b.key; });
+      months.forEach(m => { m.remainingCents = m.grossCents; });
 
-      months.forEach(m => {
-        let used = Math.min(Math.max(m.grossCents, 0), poolCents);
-        m.usedCents = used;
-        m.remainingCents = m.grossCents - used;
-        poolCents -= used;
+      // Proses withdrawal ikut turutan didaftarkan (bulan lama dahulu)
+      withdrawals.sort(function(a, b) { return (a.key - b.key) || (a.rowIndex - b.rowIndex); });
+      withdrawals.forEach(w => {
+        let need = w.cents;
+        for (let k = 0; k < months.length && need > 0; k++) {
+          let take = Math.min(Math.max(months[k].remainingCents, 0), need);
+          months[k].remainingCents -= take;
+          need -= take;
+        }
+        if (need > 0) monthMap[w.key].remainingCents -= need; // tak cukup baki -> kekal pada bulan didaftar
       });
-
-      if (months.length > 0 && poolCents > 0) {
-        let latest = months[months.length - 1];
-        latest.usedCents += poolCents;
-        latest.remainingCents -= poolCents;
-      }
 
       monthlyEarningBuckets = months.map(m => ({
         year: m.year,
         month: m.month,
         gross: m.grossCents / 100,
-        used: m.usedCents / 100,
-        remaining: m.remainingCents / 100
+        used: m.withdrawCents / 100,       // Expense = withdrawal didaftar pada bulan ini
+        remaining: m.remainingCents / 100  // Net Earning = baki selepas FIFO
       }));
     }
 
