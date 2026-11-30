@@ -187,6 +187,27 @@ let pendingPayload = null;
       return used;
     }
 
+    // BARU: EARNINGS (POOL) — sentiasa dikira dari SEMUA data (semua bulan, tahun & platform),
+    // tidak terjejas oleh filter Month/Year/Platform. Expense = Fuel + semua pengeluaran (FIFO pool).
+    function calculateEarningsPool_() {
+      let rawNet = 0, tips = 0, tipReceived = 0, incentive = 0, fuel = 0;
+      masterCachedHistoryLogs.forEach(log => {
+        rawNet += log.netEarningRaw;
+        tips += log.tipsRaw;
+        tipReceived += log.tipReceivedRaw || 0;
+        incentive += log.incentiveRaw || 0;
+        fuel += log.fuelRaw;
+      });
+      const withdrawUsed = sumMonthlyAllocationUsage_("ALL", "ALL");
+      const expense = fuel + withdrawUsed;
+      return {
+        net: toCents_((rawNet + tips) - expense) / 100,
+        tipReceived: tipReceived,
+        incentive: incentive,
+        expense: expense
+      };
+    }
+
     function syncDashboardCalculations() {
       const selectedMonth = document.getElementById('mainFilterMonth').value;
       const selectedYear = document.getElementById('mainFilterYear').value;
@@ -281,6 +302,21 @@ let pendingPayload = null;
       document.getElementById('lblTipReceived').innerText = "RM " + fmt2_(tipReceivedSum);
       document.getElementById('lblIncentive').innerText = "RM " + fmt2_(incentiveSum);
       document.getElementById('lblExpenses').innerText = showBlankExpenseAllocation ? "-" : ("RM " + fmt2_(totalExpenseSum));
+
+      // BARU: EARNINGS (POOL) — semua bulan/tahun/platform
+      const earningsPool = calculateEarningsPool_();
+      document.getElementById('lblPoolNetEarning').innerText = "RM " + fmt2_(earningsPool.net);
+      document.getElementById('lblPoolTipReceived').innerText = "RM " + fmt2_(earningsPool.tipReceived);
+      document.getElementById('lblPoolIncentive').innerText = "RM " + fmt2_(earningsPool.incentive);
+      document.getElementById('lblPoolExpenses').innerText = "RM " + fmt2_(earningsPool.expense);
+
+      // BARU: label period untuk tajuk EARNINGS
+      let periodLabel;
+      if (selectedMonth === "ALL" && selectedYear === "ALL") periodLabel = "ALL MONTHS";
+      else if (selectedMonth === "ALL") periodLabel = selectedYear;
+      else if (selectedYear === "ALL") periodLabel = monthNames[Number(selectedMonth)].toUpperCase();
+      else periodLabel = monthNames[Number(selectedMonth)].toUpperCase() + " " + selectedYear;
+      document.getElementById('lblEarningsPeriod').innerText = periodLabel;
 
       // BARU: preview terhad di resit utama
       document.getElementById('historyList').innerHTML = buildHistoryHtml(filteredLogs.slice(0, PREVIEW_LIMIT));
@@ -558,10 +594,10 @@ let pendingPayload = null;
         doc.text('PERIOD: ' + monthLabel + '  •  ' + yearLabel + '  •  ' + platformLabel, marginX, y);
         y += 22;
 
-        // EARNINGS SECTION
+        // EARNINGS (PERIOD) SECTION
         doc.setFont('courier', 'bold');
         doc.setFontSize(10);
-        doc.text('EARNINGS', marginX, y);
+        doc.text('EARNINGS (' + document.getElementById('lblEarningsPeriod').innerText + ')', marginX, y);
         y += 16;
 
         doc.setFont('courier', 'normal');
@@ -573,6 +609,27 @@ let pendingPayload = null;
           ['Expense', document.getElementById('lblExpenses').innerText]
         ];
         earningsRows.forEach(row => {
+          doc.text(row[0], marginX, y);
+          doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
+          y += 15;
+        });
+        y += 8;
+
+        // EARNINGS (POOL) SECTION
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(10);
+        doc.text('EARNINGS (POOL)', marginX, y);
+        y += 16;
+
+        doc.setFont('courier', 'normal');
+        doc.setFontSize(9);
+        const poolRows = [
+          ['Net Earning', document.getElementById('lblPoolNetEarning').innerText],
+          ['Tip Received', document.getElementById('lblPoolTipReceived').innerText],
+          ['Incentive', document.getElementById('lblPoolIncentive').innerText],
+          ['Expense', document.getElementById('lblPoolExpenses').innerText]
+        ];
+        poolRows.forEach(row => {
           doc.text(row[0], marginX, y);
           doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
           y += 15;
