@@ -558,13 +558,13 @@ let pendingPayload = null;
         pendingPayload = {
           date: document.getElementById('withdrawDate').value,
           amount: document.getElementById('withdrawAmount').value,
-          category: document.querySelector('input[name="withdrawCat"]:checked').value,
+          category: "Lain-Lain", // category dibuang dari form — semua withdraw masuk kolum Lain-Lain
           note: document.getElementById('withdrawNote').value
         };
         iconContainer.style.background = 'var(--rose-bg)'; iconContainer.style.color = 'var(--rose-dark)';
         icon.className = "fa-solid fa-wallet";
         submitBtn.style.background = 'var(--rose-dark)';
-        message.innerText = `Record withdrawal of RM ${Number(pendingPayload.amount).toFixed(2)} under '${pendingPayload.category}'?`;
+        message.innerText = `Record withdrawal of RM ${Number(pendingPayload.amount).toFixed(2)}?`;
         submitBtn.onclick = executeWithdrawFund;
       }
       document.getElementById('confirmModal').classList.remove('hidden');
