@@ -138,11 +138,35 @@ let pendingPayload = null;
         return (a.year * 10000 + a.month) - (b.year * 10000 + b.month);
       });
 
-      // Step 3: kira jumlah "generated" Saving (30%) & Loan (70%) setiap bucket bulan, dalam SEN
+      // Step 3a: BARU — Fuel & Lain-Lain juga FIFO. Semua withdrawal Fuel (dan berasingan Lain-Lain),
+      // tak kira bulan ia direkod, dikumpul jadi pool lalu ditolak dari Net Earning (+Tip/Incentive)
+      // bulan PALING LAMA dahulu sehingga bulan itu jadi 0, baru masuk bulan seterusnya.
+      let fuelPoolCents = 0, lainPoolCents = 0;
+      masterCachedHistoryLogs.forEach(log => {
+        fuelPoolCents += toCents_(log.fuelRaw);
+        lainPoolCents += toCents_(log.lainRaw);
+      });
       months.forEach(m => {
-        let netAfterFuelLain = (m.netRaw + m.tipsRaw) - m.fuelRaw - m.lainRaw;
-        m.savingGeneratedCents = toCents_(netAfterFuelLain * 0.30);
-        m.loanGeneratedCents = toCents_(netAfterFuelLain) - m.savingGeneratedCents; // baki tepat, elak isu float
+        m.grossCents = toCents_(m.netRaw + m.tipsRaw);
+        m.fuelUsedCents = Math.min(Math.max(m.grossCents, 0), fuelPoolCents);
+        fuelPoolCents -= m.fuelUsedCents;
+        let afterFuelCents = m.grossCents - m.fuelUsedCents;
+        m.lainUsedCents = Math.min(Math.max(afterFuelCents, 0), lainPoolCents);
+        lainPoolCents -= m.lainUsedCents;
+      });
+      // jika pool masih berbaki (over-withdrawn), letak defisit pada bulan PALING BARU
+      if (months.length > 0) {
+        let latestM = months[months.length - 1];
+        latestM.fuelUsedCents += fuelPoolCents;
+        latestM.lainUsedCents += lainPoolCents;
+      }
+
+      // Step 3b: kira jumlah "generated" Saving (30%) & Loan (70%) setiap bucket bulan, dalam SEN
+      // (daripada Net Earning bulan itu selepas ditolak Fuel & Lain-Lain secara FIFO)
+      months.forEach(m => {
+        let netAfterFuelLainCents = m.grossCents - m.fuelUsedCents - m.lainUsedCents;
+        m.savingGeneratedCents = toCents_((netAfterFuelLainCents / 100) * 0.30);
+        m.loanGeneratedCents = netAfterFuelLainCents - m.savingGeneratedCents; // baki tepat, elak isu float
       });
 
       // Step 4: jumlah keseluruhan withdrawal Saving & Loan (SEMUA masa, tak kira bulan withdrawal dibuat)
@@ -183,7 +207,9 @@ let pendingPayload = null;
         savingRemaining: m.savingRemainingCents / 100,
         loanRemaining: m.loanRemainingCents / 100,
         savingUsed: (m.savingGeneratedCents - m.savingRemainingCents) / 100,
-        loanUsed: (m.loanGeneratedCents - m.loanRemainingCents) / 100
+        loanUsed: (m.loanGeneratedCents - m.loanRemainingCents) / 100,
+        fuelUsed: m.fuelUsedCents / 100,   // BARU: Fuel yang "terpakai" pada bulan ini (FIFO)
+        lainUsed: m.lainUsedCents / 100    // BARU: Lain-Lain yang "terpakai" pada bulan ini (FIFO)
       }));
 
       // BARU: debug sementara — buka console untuk lihat breakdown per bulan (data ini hidden dari UI)
@@ -204,6 +230,18 @@ let pendingPayload = null;
         usedLoan += m.loanUsed;
       });
       return { usedSaving: usedSaving, usedLoan: usedLoan };
+    }
+
+    // BARU: jumlahkan fuelUsed/lainUsed (FIFO) untuk bulan/tahun yang sepadan dengan filter semasa.
+    function sumMonthlyFuelLainUsage_(selectedMonth, selectedYear) {
+      let usedFuel = 0, usedLain = 0;
+      monthlyAllocationRemaining.forEach(m => {
+        if (selectedMonth !== "ALL" && String(m.month) !== selectedMonth) return;
+        if (selectedYear !== "ALL" && String(m.year) !== selectedYear) return;
+        usedFuel += m.fuelUsed;
+        usedLain += m.lainUsed;
+      });
+      return { usedFuel: usedFuel, usedLain: usedLain };
     }
 
     // BARU: Allocation Remaining (Saving 30% / Loan 70%) SENTIASA dikira dari SEMUA data
@@ -334,7 +372,9 @@ let pendingPayload = null;
         const savingExpenseSum = allocUsage.usedSaving;
         const loanExpenseSum = allocUsage.usedLoan;
 
-        totalExpenseSum = fuelSum + savingExpenseSum + loanExpenseSum + lainSum;
+        // BARU: Fuel & Lain-Lain juga ikut FIFO (bukan bulan withdrawal direkod)
+        const fuelLainUsage = sumMonthlyFuelLainUsage_(selectedMonth, selectedYear);
+        totalExpenseSum = fuelLainUsage.usedFuel + savingExpenseSum + loanExpenseSum + fuelLainUsage.usedLain;
         netEarningResult = rawNetEarningSum - totalExpenseSum;
 
         // NOTA: Saving/Loan (ALLOCATION REMAINING di bawah) TIDAK dikira di sini ikut period yang
