@@ -3,7 +3,7 @@ let pendingPayload = null;
     let chartPlatformBar;
     let masterCachedHistoryLogs = [];
     let lastFilteredLogs = []; // BARU: simpan senarai terkini yang dah difilter, dipakai oleh modal "Lihat Semua"
-    let monthlyAllocationRemaining = []; // BARU: breakdown Saving/Loan per bulan+tahun (FIFO) — HIDDEN, tak dipaparkan di UI buat masa ini
+    let monthlyExpenseFifo = []; // BARU: Expense per bulan (FIFO) — withdrawal ditolak dari Net Earning bulan paling lama dahulu
 
     // BARU: kira & papar duit dalam UNIT SEN (integer) sepenuhnya — elak terus isu floating-point
     // JS (cth 165.56000000000001) yang buat .toFixed() nampak macam "bundar". POTONG (truncate)
@@ -83,7 +83,7 @@ let pendingPayload = null;
         console.log("RIDERHUB_DEBUG history count:", (res.history || []).length);
         masterCachedHistoryLogs = res.history || [];
         buildYearFilterDropdowns();
-        computeMonthlyAllocationRemaining_(); // BARU: bina breakdown Saving/Loan per bulan (FIFO) — hidden
+        computeMonthlyExpenseFifo_(); // BARU: bina Expense per bulan (FIFO)
         syncDashboardCalculations();
       }).catch(function(err) {
         showToast("Failed to load data: " + err, "error");
@@ -105,190 +105,52 @@ let pendingPayload = null;
       });
     }
 
-    // BARU: Allocation Remaining PER BULAN+TAHUN (Saving 30% / Loan 70%) — HIDDEN, tak dipaparkan
-    // di UI buat masa ini. Disimpan dalam `monthlyAllocationRemaining` untuk kegunaan akan datang.
-    //
-    // Cara ia berfungsi:
-    // 1. Setiap bulan+tahun ada "baldi" (bucket) Saving & Loan sendiri, dikira 30%/70% daripada
-    //    Net Earning bulan tersebut (selepas tolak Fuel & Lain-Lain, termasuk Tip/Incentive).
-    // 2. Jumlah SEMUA withdrawal Saving (dan berasingan, Loan) — tak kira bulan withdrawal tu
-    //    dibuat — dikumpul jadi satu "pool", kemudian ditolak secara FIFO (First-In-First-Out)
-    //    bermula dari bucket bulan PALING LAMA dahulu. Contoh: bucket bulan 7 dihabiskan dulu;
-    //    jika tak cukup, baki ditolak dari bucket bulan 8, kemudian bulan 9, dan seterusnya
-    //    ikut turutan kronologi — tak kira bila (bulan mana) pengeluaran sebenar itu dibuat.
-    // 3. Jika jumlah withdrawal melebihi jumlah SEMUA bucket (over-withdrawn), baki defisit
-    //    diletakkan pada bucket bulan PALING BARU supaya jumlah keseluruhan kekal konsisten
-    //    dengan Total Allocation Remaining (calculateAllocationRemainingAllTime_).
-    function computeMonthlyAllocationRemaining_() {
-      // Step 1: kumpul & jumlahkan data ikut key "tahun-bulan"
+    // BARU: Semua pengeluaran (Fuel & Lain-Lain; rekod lama Saving/Loan, jika ada dalam Sheet, turut
+    // dikira supaya jumlah lama tak berubah) dikumpul jadi SATU pool — tak kira bulan ia direkod.
+    // Pool ini ditolak daripada Net Earning (+Tip/Incentive) bulan PALING LAMA dahulu sehingga bulan itu
+    // jadi 0, baru masuk bulan seterusnya (cth Jan -> Feb -> Mac). Jika pool melebihi jumlah semua bulan
+    // (over-withdrawn), baki defisit diletakkan pada bulan PALING BARU.
+    function computeMonthlyExpenseFifo_() {
       let monthMap = {};
+      let poolCents = 0;
       masterCachedHistoryLogs.forEach(log => {
         let key = log.year * 100 + log.month;
-        if (!monthMap[key]) {
-          monthMap[key] = { year: log.year, month: log.month, netRaw: 0, tipsRaw: 0, fuelRaw: 0, lainRaw: 0 };
-        }
+        if (!monthMap[key]) monthMap[key] = { year: log.year, month: log.month, netRaw: 0, tipsRaw: 0 };
         monthMap[key].netRaw += log.netEarningRaw;
         monthMap[key].tipsRaw += log.tipsRaw;
-        monthMap[key].fuelRaw += log.fuelRaw;
-        monthMap[key].lainRaw += log.lainRaw || 0;
+        poolCents += toCents_(log.fuelRaw) + toCents_(log.savingRaw) + toCents_(log.loanRaw) + toCents_(log.lainRaw);
       });
 
-      // Step 2: susun kronologi menaik (paling lama dahulu) — turutan ini yang jadi asas FIFO
       let months = Object.keys(monthMap).map(k => monthMap[k]).sort(function(a, b) {
         return (a.year * 10000 + a.month) - (b.year * 10000 + b.month);
       });
 
-      // Step 3a: BARU — Fuel & Lain-Lain juga FIFO. Semua withdrawal Fuel (dan berasingan Lain-Lain),
-      // tak kira bulan ia direkod, dikumpul jadi pool lalu ditolak dari Net Earning (+Tip/Incentive)
-      // bulan PALING LAMA dahulu sehingga bulan itu jadi 0, baru masuk bulan seterusnya.
-      let fuelPoolCents = 0, lainPoolCents = 0;
-      masterCachedHistoryLogs.forEach(log => {
-        fuelPoolCents += toCents_(log.fuelRaw);
-        lainPoolCents += toCents_(log.lainRaw);
-      });
       months.forEach(m => {
         m.grossCents = toCents_(m.netRaw + m.tipsRaw);
-        m.fuelUsedCents = Math.min(Math.max(m.grossCents, 0), fuelPoolCents);
-        fuelPoolCents -= m.fuelUsedCents;
-        let afterFuelCents = m.grossCents - m.fuelUsedCents;
-        m.lainUsedCents = Math.min(Math.max(afterFuelCents, 0), lainPoolCents);
-        lainPoolCents -= m.lainUsedCents;
+        m.expenseUsedCents = Math.min(Math.max(m.grossCents, 0), poolCents);
+        poolCents -= m.expenseUsedCents;
       });
-      // jika pool masih berbaki (over-withdrawn), letak defisit pada bulan PALING BARU
-      if (months.length > 0) {
-        let latestM = months[months.length - 1];
-        latestM.fuelUsedCents += fuelPoolCents;
-        latestM.lainUsedCents += lainPoolCents;
-      }
+      if (months.length > 0) months[months.length - 1].expenseUsedCents += poolCents;
 
-      // Step 3b: kira jumlah "generated" Saving (30%) & Loan (70%) setiap bucket bulan, dalam SEN
-      // (daripada Net Earning bulan itu selepas ditolak Fuel & Lain-Lain secara FIFO)
-      months.forEach(m => {
-        let netAfterFuelLainCents = m.grossCents - m.fuelUsedCents - m.lainUsedCents;
-        m.savingGeneratedCents = toCents_((netAfterFuelLainCents / 100) * 0.30);
-        m.loanGeneratedCents = netAfterFuelLainCents - m.savingGeneratedCents; // baki tepat, elak isu float
-      });
-
-      // Step 4: jumlah keseluruhan withdrawal Saving & Loan (SEMUA masa, tak kira bulan withdrawal dibuat)
-      let savingPoolCents = 0, loanPoolCents = 0;
-      masterCachedHistoryLogs.forEach(log => {
-        savingPoolCents += toCents_(log.savingRaw);
-        loanPoolCents += toCents_(log.loanRaw);
-      });
-
-      // Step 5: telan pool FIFO dari bucket paling lama ke paling baru
-      months.forEach(m => {
-        let usedSaving = Math.min(m.savingGeneratedCents, savingPoolCents);
-        m.savingRemainingCents = m.savingGeneratedCents - usedSaving;
-        savingPoolCents -= usedSaving;
-
-        let usedLoan = Math.min(m.loanGeneratedCents, loanPoolCents);
-        m.loanRemainingCents = m.loanGeneratedCents - usedLoan;
-        loanPoolCents -= usedLoan;
-      });
-
-      // Step 6: jika pool masih berbaki selepas semua bucket ditelan (over-withdrawn),
-      // letak defisit pada bucket bulan PALING BARU (supaya jumlah keseluruhan tetap padan)
-      if (months.length > 0 && (savingPoolCents > 0 || loanPoolCents > 0)) {
-        let latest = months[months.length - 1];
-        latest.savingRemainingCents -= savingPoolCents;
-        latest.loanRemainingCents -= loanPoolCents;
-      }
-
-      // Step 7: hasil akhir — nilai dalam ringgit (bukan sen), sedia untuk dipaparkan kelak.
-      // savingUsed/loanUsed = jumlah allocation bulan tu yang "telah dibelanjakan" (via FIFO) —
-      // inilah nilai yang digunakan untuk tolak Net Earning & tambah Expense bulan berkenaan,
-      // BUKAN jumlah withdrawal yang direkod pada bulan tu sendiri.
-      monthlyAllocationRemaining = months.map(m => ({
+      monthlyExpenseFifo = months.map(m => ({
         year: m.year,
         month: m.month,
-        savingGenerated: m.savingGeneratedCents / 100,
-        loanGenerated: m.loanGeneratedCents / 100,
-        savingRemaining: m.savingRemainingCents / 100,
-        loanRemaining: m.loanRemainingCents / 100,
-        savingUsed: (m.savingGeneratedCents - m.savingRemainingCents) / 100,
-        loanUsed: (m.loanGeneratedCents - m.loanRemainingCents) / 100,
-        fuelUsed: m.fuelUsedCents / 100,   // BARU: Fuel yang "terpakai" pada bulan ini (FIFO)
-        lainUsed: m.lainUsedCents / 100    // BARU: Lain-Lain yang "terpakai" pada bulan ini (FIFO)
+        gross: m.grossCents / 100,
+        expenseUsed: m.expenseUsedCents / 100,
+        netRemaining: (m.grossCents - m.expenseUsedCents) / 100
       }));
-
-      // BARU: debug sementara — buka console untuk lihat breakdown per bulan (data ini hidden dari UI)
-      console.log("RIDERHUB_DEBUG monthlyAllocationRemaining:", monthlyAllocationRemaining);
+      console.log("RIDERHUB_DEBUG monthlyExpenseFifo:", monthlyExpenseFifo);
     }
 
-    // BARU: jumlahkan savingUsed/loanUsed (dari FIFO) untuk bulan/tahun yang sepadan dengan filter
-    // dashboard semasa (selectedMonth/selectedYear). Inilah nilai "Saving/Loan" yang sepatutnya
-    // ditolak daripada Net Earning & ditambah pada Expense bagi tempoh yang ditapis — kerana ia
-    // mewakili bulan yang SEBENARNYA "terlibat" (kehabisan baki allocation), bukan bulan withdrawal
-    // itu direkod.
-    function sumMonthlyAllocationUsage_(selectedMonth, selectedYear) {
-      let usedSaving = 0, usedLoan = 0;
-      monthlyAllocationRemaining.forEach(m => {
+    // BARU: jumlahkan Expense (FIFO) untuk bulan/tahun yang sepadan dengan filter semasa.
+    function sumMonthlyExpenseUsage_(selectedMonth, selectedYear) {
+      let total = 0;
+      monthlyExpenseFifo.forEach(m => {
         if (selectedMonth !== "ALL" && String(m.month) !== selectedMonth) return;
         if (selectedYear !== "ALL" && String(m.year) !== selectedYear) return;
-        usedSaving += m.savingUsed;
-        usedLoan += m.loanUsed;
+        total += m.expenseUsed;
       });
-      return { usedSaving: usedSaving, usedLoan: usedLoan };
-    }
-
-    // BARU: jumlahkan fuelUsed/lainUsed (FIFO) untuk bulan/tahun yang sepadan dengan filter semasa.
-    function sumMonthlyFuelLainUsage_(selectedMonth, selectedYear) {
-      let usedFuel = 0, usedLain = 0;
-      monthlyAllocationRemaining.forEach(m => {
-        if (selectedMonth !== "ALL" && String(m.month) !== selectedMonth) return;
-        if (selectedYear !== "ALL" && String(m.year) !== selectedYear) return;
-        usedFuel += m.fuelUsed;
-        usedLain += m.lainUsed;
-      });
-      return { usedFuel: usedFuel, usedLain: usedLain };
-    }
-
-    // BARU: Allocation Remaining (Saving 30% / Loan 70%) SENTIASA dikira dari SEMUA data
-    // (semua bulan, semua tahun, semua platform) — TIDAK terjejas oleh filter Month/Year/Platform
-    // pada dashboard. Fungsi ini sengaja tidak baca selectedMonth/selectedYear/selectedPlatform.
-    function calculateAllocationRemainingAllTime_() {
-      let rawNetEarningSum = 0, tipsSum = 0, fuelSum = 0, lainSum = 0;
-      let savingExpenseSum = 0, loanExpenseSum = 0;
-
-      masterCachedHistoryLogs.forEach(log => {
-        rawNetEarningSum += log.netEarningRaw;
-        tipsSum += log.tipsRaw;
-        fuelSum += log.fuelRaw;
-        lainSum += log.lainRaw || 0;
-        savingExpenseSum += log.savingRaw;
-        loanExpenseSum += log.loanRaw;
-      });
-
-      // Net Earning termasuk Tip Received/Incentive sekali (sama macam paparan ALL platform)
-      rawNetEarningSum += tipsSum;
-
-      let netEarningAfterFuelLain = rawNetEarningSum - fuelSum - lainSum;
-      let remainingSaving = (netEarningAfterFuelLain * 0.30) - savingExpenseSum;
-
-      // Kira integer SEN supaya Saving + Loan sentiasa jumlah tepat sama dengan (Net Earning - Expense)
-      let netEarningResultCents_ = toCents_(netEarningAfterFuelLain - savingExpenseSum - loanExpenseSum);
-      let savingCents_ = toCents_(remainingSaving);
-      let loanCents_ = netEarningResultCents_ - savingCents_;
-
-      return {
-        saving: savingCents_ / 100,
-        loan: loanCents_ / 100
-      };
-    }
-
-    // BARU: Allocation Remaining KHUSUS BULAN — jumlahkan savingRemaining/loanRemaining (dari FIFO
-    // monthlyAllocationRemaining) untuk bulan/tahun yang sepadan dengan filter PERIOD semasa.
-    // Ini berasingan & TIDAK sama dengan calculateAllocationRemainingAllTime_() (pool keseluruhan).
-    function calculateAllocationRemainingForPeriod_(selectedMonth, selectedYear) {
-      let savingSum = 0, loanSum = 0;
-      monthlyAllocationRemaining.forEach(m => {
-        if (selectedMonth !== "ALL" && String(m.month) !== selectedMonth) return;
-        if (selectedYear !== "ALL" && String(m.year) !== selectedYear) return;
-        savingSum += m.savingRemaining;
-        loanSum += m.loanRemaining;
-      });
-      return { saving: savingSum, loan: loanSum };
+      return total;
     }
 
     // BARU: EARNINGS (ALL TIME) — jumlah keseluruhan semua bulan, semua tahun, semua platform.
@@ -303,8 +165,7 @@ let pendingPayload = null;
         fuel += log.fuelRaw || 0;
         lain += log.lainRaw || 0;
       });
-      const usage = sumMonthlyAllocationUsage_("ALL", "ALL");
-      const expense = fuel + usage.usedSaving + usage.usedLoan + lain;
+      const expense = sumMonthlyExpenseUsage_("ALL", "ALL");
       const net = (rawNet + tips) - expense; // Net Earning termasuk Tip/Incentive, tolak Expense (sama macam section EARNINGS)
       return {
         net: toCents_(net) / 100,
@@ -333,7 +194,6 @@ let pendingPayload = null;
       let tipsSum = 0, tipReceivedSum = 0, incentiveSum = 0, fuelSum = 0, lainSum = 0;
       let grabEarningSum = 0, shopeeEarningSum = 0, foodpandaEarningSum = 0;
       let netEarningResult = 0, totalExpenseSum = 0;
-      let remainingSaving = 0, remainingLoan = 0;
       let showBlankExpenseAllocation = false;
 
       if (selectedPlatform === "ALL") {
@@ -366,20 +226,10 @@ let pendingPayload = null;
         // BARU: Net Earning kini termasuk Tip Received sekali
         rawNetEarningSum += tipsSum;
 
-        // BARU: Saving/Loan "terpakai" untuk EEARNINGS section (Net Earning & Expense) diambil
-        // ikut FIFO — bulan yang sepadan dengan filter semasa (bukan bulan withdrawal direkod).
-        const allocUsage = sumMonthlyAllocationUsage_(selectedMonth, selectedYear);
-        const savingExpenseSum = allocUsage.usedSaving;
-        const loanExpenseSum = allocUsage.usedLoan;
-
-        // BARU: Fuel & Lain-Lain juga ikut FIFO (bukan bulan withdrawal direkod)
-        const fuelLainUsage = sumMonthlyFuelLainUsage_(selectedMonth, selectedYear);
-        totalExpenseSum = fuelLainUsage.usedFuel + savingExpenseSum + loanExpenseSum + fuelLainUsage.usedLain;
+        // BARU: Expense mengikut FIFO — bulan yang sepadan dengan filter semasa (bukan bulan withdrawal direkod)
+        totalExpenseSum = sumMonthlyExpenseUsage_(selectedMonth, selectedYear);
         netEarningResult = rawNetEarningSum - totalExpenseSum;
 
-        // NOTA: Saving/Loan (ALLOCATION REMAINING di bawah) TIDAK dikira di sini ikut period yang
-        // difilter — kini sentiasa diambil dari calculateAllocationRemainingAllTime_() (semua
-        // bulan/tahun/platform), berasingan daripada savingExpenseSum/loanExpenseSum di atas.
         let netEarningCents_ = toCents_(netEarningResult);
         netEarningResult = netEarningCents_ / 100;
 
@@ -410,15 +260,6 @@ let pendingPayload = null;
 
       lastFilteredLogs = filteredLogs; // BARU: simpan untuk dipakai oleh modal "Lihat Semua"
 
-      // BARU: Allocation Remaining (Saving/Loan) sentiasa dikira dari SEMUA data (all month/year/platform)
-      // — tidak terjejas oleh filter di atas, walaupun Month/Year/Platform ditukar.
-      // KINI guna kaedah yang SAMA dengan Allocation Remaining (bulan): jumlah savingRemaining/loanRemaining
-      // FIFO per-bulan untuk SEMUA bulan/tahun. Nilai pool = jumlah tepat semua bucket bulan (dalam sen),
-      // jadi sama persis dengan Allocation Remaining (bulan) bila period = ALL MONTHS.
-      const allocationAllTime = calculateAllocationRemainingForPeriod_("ALL", "ALL");
-      remainingSaving = allocationAllTime.saving;
-      remainingLoan = allocationAllTime.loan;
-
       document.getElementById('lblWorkingDays').innerText = Object.keys(uniqueWorkingDates).length + " Days";
 
       document.getElementById('lblNetEarning').innerText = "RM " + fmt2_(netEarningResult);
@@ -431,27 +272,11 @@ let pendingPayload = null;
       document.getElementById('lblTipReceivedAll').innerText = "RM " + fmt2_(earningsAll.tipReceived);
       document.getElementById('lblIncentiveAll').innerText = "RM " + fmt2_(earningsAll.incentive);
       document.getElementById('lblExpensesAll').innerText = "RM " + fmt2_(earningsAll.expense);
-      document.getElementById('lblSaving').innerText = "RM " + fmt2_(remainingSaving);
-      document.getElementById('lblLoan').innerText = "RM " + fmt2_(remainingLoan);
-
-      // BARU: paparkan Allocation Remaining khusus bulan/tahun yang ditapis (PERIOD di atas)
-      const allocationForPeriod = calculateAllocationRemainingForPeriod_(selectedMonth, selectedYear);
-      document.getElementById('lblSavingMonth').innerText = "RM " + fmt2_(allocationForPeriod.saving);
-      document.getElementById('lblLoanMonth').innerText = "RM " + fmt2_(allocationForPeriod.loan);
-
-      let periodLabel;
-      if (selectedMonth === "ALL" && selectedYear === "ALL") periodLabel = "ALL MONTHS";
-      else if (selectedMonth === "ALL") periodLabel = selectedYear;
-      else if (selectedYear === "ALL") periodLabel = monthNames[Number(selectedMonth)].toUpperCase();
-      else periodLabel = monthNames[Number(selectedMonth)].toUpperCase() + " " + selectedYear;
-      document.getElementById('lblAllocMonthPeriod').innerText = periodLabel;
-
       // BARU: preview terhad di resit utama
       document.getElementById('historyList').innerHTML = buildHistoryHtml(filteredLogs.slice(0, PREVIEW_LIMIT));
 
       updateCharts({
         netEarning: netEarningResult, tips: tipsSum, expenses: totalExpenseSum,
-        saving: remainingSaving, loan: remainingLoan,
         grabEarning: grabEarningSum, shopeeEarning: shopeeEarningSum, foodpandaEarning: foodpandaEarningSum
       });
     }
@@ -744,25 +569,6 @@ let pendingPayload = null;
         });
         y += 8;
 
-        // BARU: ALLOCATION REMAINING (BULAN) SECTION — sepadan dengan PERIOD filter semasa
-        doc.setFont('courier', 'bold');
-        doc.setFontSize(10);
-        doc.text('ALLOCATION REMAINING (' + document.getElementById('lblAllocMonthPeriod').innerText + ')', marginX, y);
-        y += 16;
-
-        doc.setFont('courier', 'normal');
-        doc.setFontSize(9);
-        const allocationMonthRows = [
-          ['Saving (30%)', document.getElementById('lblSavingMonth').innerText],
-          ['Loan (70%)', document.getElementById('lblLoanMonth').innerText]
-        ];
-        allocationMonthRows.forEach(row => {
-          doc.text(row[0], marginX, y);
-          doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
-          y += 15;
-        });
-        y += 8;
-
         // BARU: EARNINGS (ALL TIME) SECTION
         doc.setFont('courier', 'bold');
         doc.setFontSize(10);
@@ -778,25 +584,6 @@ let pendingPayload = null;
           ['Expense', document.getElementById('lblExpensesAll').innerText]
         ];
         earningsAllRows.forEach(row => {
-          doc.text(row[0], marginX, y);
-          doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
-          y += 15;
-        });
-        y += 8;
-
-        // ALLOCATION REMAINING (POOL) SECTION
-        doc.setFont('courier', 'bold');
-        doc.setFontSize(10);
-        doc.text('ALLOCATION REMAINING (POOL)', marginX, y);
-        y += 16;
-
-        doc.setFont('courier', 'normal');
-        doc.setFontSize(9);
-        const allocationRows = [
-          ['Saving (30%)', document.getElementById('lblSaving').innerText],
-          ['Loan (70%)', document.getElementById('lblLoan').innerText]
-        ];
-        allocationRows.forEach(row => {
           doc.text(row[0], marginX, y);
           doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
           y += 15;
