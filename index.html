@@ -82,8 +82,8 @@
       <div class="dashed-div my-1.5"></div>
 
       <!-- EARNINGS + ALLOCATION -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-4">
-        <div class="mb-2 md:pr-8" style="border-right:0">
+      <div class="grid grid-cols-1 gap-x-10 gap-y-4">
+        <div class="mb-2" style="border-right:0">
           <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--sage-dark)">EARNINGS</p>
           <div class="space-y-1.5 text-[13px]">
             <div class="dotted-row"><span>Net Earning</span><span class="fill"></span><span id="lblNetEarning" class="font-bold">RM 0.00</span></div>
@@ -93,13 +93,6 @@
           </div>
         </div>
 
-        <div class="mb-2 md:pl-8 md:border-l" style="border-color:#d8cfba; border-left-style:dashed;">
-          <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--mustard)">ALLOCATION REMAINING (<span id="lblAllocMonthPeriod">ALL MONTHS</span>)</p>
-          <div class="space-y-1.5 text-[13px]">
-            <div class="dotted-row"><span>Saving (30%)</span><span class="fill"></span><span id="lblSavingMonth" class="font-bold">RM 0.00</span></div>
-            <div class="dotted-row"><span>Loan (70%)</span><span class="fill"></span><span id="lblLoanMonth" class="font-bold">RM 0.00</span></div>
-          </div>
-        </div>
       </div>
 
       <div class="dashed-div my-3"></div>
@@ -112,17 +105,6 @@
           <div class="dotted-row"><span>Tip Received</span><span class="fill"></span><span id="lblTipReceivedAll" class="font-bold" style="color:var(--sage-dark)">RM 0.00</span></div>
           <div class="dotted-row"><span>Incentive</span><span class="fill"></span><span id="lblIncentiveAll" class="font-bold" style="color:var(--sage-dark)">RM 0.00</span></div>
           <div class="dotted-row"><span>Expense</span><span class="fill"></span><span id="lblExpensesAll" class="font-bold" style="color:var(--rose-dark)">RM 0.00</span></div>
-        </div>
-      </div>
-
-      <div class="dashed-div my-3"></div>
-
-      <!-- BARU: ALLOCATION POOL — Saving/Loan remaining keseluruhan (semua bulan/tahun), berasingan daripada allocation bulan di atas -->
-      <div class="mb-1">
-        <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--slate)">ALLOCATION REMAINING (POOL)</p>
-        <div class="space-y-1.5 text-[13px]">
-          <div class="dotted-row"><span>Saving (30%)</span><span class="fill"></span><span id="lblSaving" class="font-bold">RM 0.00</span></div>
-          <div class="dotted-row"><span>Loan (70%)</span><span class="fill"></span><span id="lblLoan" class="font-bold">RM 0.00</span></div>
         </div>
       </div>
 
@@ -238,8 +220,6 @@
           <label class="block text-[10px] font-bold tracking-wide mb-2" style="color:var(--ink-soft)">CATEGORY</label>
           <div class="grid grid-cols-2 gap-2 text-[11px] font-bold">
             <label class="rounded-lg p-2 flex items-center gap-1.5 cursor-pointer" style="background:#f4f0e6"><input type="radio" name="withdrawCat" value="Fuel" checked><span>Fuel</span></label>
-            <label class="rounded-lg p-2 flex items-center gap-1.5 cursor-pointer" style="background:#f4f0e6"><input type="radio" name="withdrawCat" value="Saving"><span>Saving</span></label>
-            <label class="rounded-lg p-2 flex items-center gap-1.5 cursor-pointer" style="background:#f4f0e6"><input type="radio" name="withdrawCat" value="Loan"><span>Loan</span></label>
             <label class="rounded-lg p-2 flex items-center gap-1.5 cursor-pointer" style="background:#f4f0e6"><input type="radio" name="withdrawCat" value="Lain-Lain"><span>Other</span></label>
           </div>
         </div>
