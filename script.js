@@ -3,6 +3,7 @@ let pendingPayload = null;
     let chartPlatformBar;
     let masterCachedHistoryLogs = [];
     let lastFilteredLogs = []; // BARU: simpan senarai terkini yang dah difilter, dipakai oleh modal "Lihat Semua"
+    let monthlyEarningsFifo = []; // BARU: Earnings per bulan selepas semua withdrawal ditolak FIFO (bulan paling lama dahulu)
     let monthlyAllocationRemaining = []; // BARU: breakdown Saving/Loan per bulan+tahun (FIFO) — HIDDEN, tak dipaparkan di UI buat masa ini
 
     // BARU: kira & papar duit dalam UNIT SEN (integer) sepenuhnya — elak terus isu floating-point
@@ -84,6 +85,7 @@ let pendingPayload = null;
         masterCachedHistoryLogs = res.history || [];
         buildYearFilterDropdowns();
         computeMonthlyAllocationRemaining_(); // BARU: bina breakdown Saving/Loan per bulan (FIFO) — hidden
+        computeMonthlyEarningsFifo_(); // BARU: Earnings per bulan, withdrawal ditolak FIFO dari bulan paling lama
         syncDashboardCalculations();
       }).catch(function(err) {
         showToast("Failed to load data: " + err, "error");
@@ -239,6 +241,56 @@ let pendingPayload = null;
       };
     }
 
+    // BARU: EARNINGS per bulan dengan withdrawal FIFO.
+    // Setiap bulan ada "baldi" earnings = Net Earning + Tip Received + Incentive bulan tu.
+    // SEMUA withdrawal (Fuel + Saving + Loan + Lain-Lain, tak kira bulan ia direkod) dikumpul jadi satu pool,
+    // kemudian ditolak dari baldi bulan PALING LAMA dahulu. Kalau baldi tu habis, baki ditolak dari bulan
+    // seterusnya, dan seterusnya. Kalau jumlah withdrawal melebihi semua earnings, defisit diletak pada
+    // bulan paling baru (supaya jumlah keseluruhan tetap tepat). Semua kiraan dalam SEN.
+    function computeMonthlyEarningsFifo_() {
+      let monthMap = {};
+      let withdrawPoolCents = 0;
+      masterCachedHistoryLogs.forEach(log => {
+        let key = log.year * 100 + log.month;
+        if (!monthMap[key]) monthMap[key] = { year: log.year, month: log.month, earnedCents: 0 };
+        monthMap[key].earnedCents += toCents_(log.netEarningRaw) + toCents_(log.tipsRaw);
+        withdrawPoolCents += toCents_(log.fuelRaw) + toCents_(log.savingRaw) + toCents_(log.loanRaw) + toCents_(log.lainRaw || 0);
+      });
+
+      let months = Object.keys(monthMap).map(k => monthMap[k]).sort(function(a, b) {
+        return (a.year * 100 + a.month) - (b.year * 100 + b.month);
+      });
+
+      months.forEach(m => {
+        let used = Math.min(Math.max(m.earnedCents, 0), withdrawPoolCents);
+        m.usedCents = used;
+        withdrawPoolCents -= used;
+      });
+
+      // over-withdrawn: baki pool masuk bulan paling baru
+      if (months.length > 0 && withdrawPoolCents > 0) {
+        months[months.length - 1].usedCents += withdrawPoolCents;
+      }
+
+      monthlyEarningsFifo = months.map(m => ({
+        year: m.year, month: m.month,
+        earnedCents: m.earnedCents, usedCents: m.usedCents
+      }));
+      console.log("RIDERHUB_DEBUG monthlyEarningsFifo:", monthlyEarningsFifo);
+    }
+
+    // BARU: jumlah earned & used (FIFO) untuk bulan/tahun yang sepadan dengan filter PERIOD
+    function sumMonthlyEarningsFifo_(selectedMonth, selectedYear) {
+      let earnedCents = 0, usedCents = 0;
+      monthlyEarningsFifo.forEach(m => {
+        if (selectedMonth !== "ALL" && String(m.month) !== selectedMonth) return;
+        if (selectedYear !== "ALL" && String(m.year) !== selectedYear) return;
+        earnedCents += m.earnedCents;
+        usedCents += m.usedCents;
+      });
+      return { earnedCents: earnedCents, usedCents: usedCents };
+    }
+
     // BARU: EARNINGS (POOL) — Net Earning / Tip Received / Incentive / Expense dikira dari SEMUA data
     // (semua bulan, semua tahun, semua platform). Sama macam Allocation Remaining (POOL): TIDAK terjejas
     // oleh filter Month/Year/Platform. Formula Net Earning & Expense sama dengan paparan EARNINGS (ALL platform),
@@ -255,12 +307,12 @@ let pendingPayload = null;
       });
       rawNetSum += tipsSum;
 
-      // Saving/Loan "terpakai" ikut FIFO untuk semua bulan/tahun
-      const usage = sumMonthlyAllocationUsage_("ALL", "ALL");
-      const totalExpense = fuelSum + usage.usedSaving + usage.usedLoan + lainSum;
+      // Expense & Net Earning pool ikut FIFO semua bulan/tahun
+      const fifoAll = sumMonthlyEarningsFifo_("ALL", "ALL");
+      const totalExpense = fifoAll.usedCents / 100;
 
       return {
-        netEarning: toCents_(rawNetSum - totalExpense) / 100,
+        netEarning: (fifoAll.earnedCents - fifoAll.usedCents) / 100,
         tipReceived: tipReceivedSum,
         incentive: incentiveSum,
         expense: totalExpense
@@ -333,20 +385,16 @@ let pendingPayload = null;
         // BARU: Net Earning kini termasuk Tip Received sekali
         rawNetEarningSum += tipsSum;
 
-        // BARU: Saving/Loan "terpakai" untuk EEARNINGS section (Net Earning & Expense) diambil
-        // ikut FIFO — bulan yang sepadan dengan filter semasa (bukan bulan withdrawal direkod).
-        const allocUsage = sumMonthlyAllocationUsage_(selectedMonth, selectedYear);
-        const savingExpenseSum = allocUsage.usedSaving;
-        const loanExpenseSum = allocUsage.usedLoan;
-
-        totalExpenseSum = fuelSum + savingExpenseSum + loanExpenseSum + lainSum;
-        netEarningResult = rawNetEarningSum - totalExpenseSum;
+        // BARU: Expense & Net Earning untuk tempoh yang ditapis ikut FIFO — SEMUA withdrawal
+        // (Fuel/Saving/Loan/Lain-Lain) ditolak dari earnings bulan paling lama dahulu; yang dipaparkan
+        // ialah bahagian yang jatuh pada bulan/tahun dalam filter, bukan bulan withdrawal direkod.
+        const fifoPeriod = sumMonthlyEarningsFifo_(selectedMonth, selectedYear);
+        totalExpenseSum = fifoPeriod.usedCents / 100;
+        netEarningResult = (fifoPeriod.earnedCents - fifoPeriod.usedCents) / 100;
 
         // NOTA: Saving/Loan (ALLOCATION REMAINING di bawah) TIDAK dikira di sini ikut period yang
         // difilter — kini sentiasa diambil dari calculateAllocationRemainingAllTime_() (semua
         // bulan/tahun/platform), berasingan daripada savingExpenseSum/loanExpenseSum di atas.
-        let netEarningCents_ = toCents_(netEarningResult);
-        netEarningResult = netEarningCents_ / 100;
 
       } else {
         // ---- PAPARAN IKUT PLATFORM (GrabFood / ShopeeFood / FoodPanda) ----
