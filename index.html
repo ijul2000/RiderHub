@@ -82,8 +82,8 @@
       <div class="dashed-div my-1.5"></div>
 
       <!-- EARNINGS + ALLOCATION -->
-      <div class="grid grid-cols-1 gap-x-10 gap-y-4">
-        <div class="mb-2" style="border-right:0">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-4">
+        <div class="mb-2 md:pr-8" style="border-right:0">
           <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--sage-dark)">EARNINGS</p>
           <div class="space-y-1.5 text-[13px]">
             <div class="dotted-row"><span>Net Earning</span><span class="fill"></span><span id="lblNetEarning" class="font-bold">RM 0.00</span></div>
@@ -93,18 +93,14 @@
           </div>
         </div>
 
-      </div>
-
-      <div class="dashed-div my-3"></div>
-
-      <!-- BARU: EARNINGS (ALL TIME) — jumlah keseluruhan semua bulan & tahun, tak terjejas oleh filter PERIOD/Platform -->
-      <div class="mb-1">
-        <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--sage-dark)">EARNINGS (ALL TIME)</p>
-        <div class="space-y-1.5 text-[13px]">
-          <div class="dotted-row"><span>Net Earning</span><span class="fill"></span><span id="lblNetEarningAll" class="font-bold">RM 0.00</span></div>
-          <div class="dotted-row"><span>Tip Received</span><span class="fill"></span><span id="lblTipReceivedAll" class="font-bold" style="color:var(--sage-dark)">RM 0.00</span></div>
-          <div class="dotted-row"><span>Incentive</span><span class="fill"></span><span id="lblIncentiveAll" class="font-bold" style="color:var(--sage-dark)">RM 0.00</span></div>
-          <div class="dotted-row"><span>Expense</span><span class="fill"></span><span id="lblExpensesAll" class="font-bold" style="color:var(--rose-dark)">RM 0.00</span></div>
+        <div class="mb-2 md:pl-8 md:border-l" style="border-color:#d8cfba; border-left-style:dashed;">
+          <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--sage-dark)">EARNINGS (ALL TIME)</p>
+          <div class="space-y-1.5 text-[13px]">
+            <div class="dotted-row"><span>Net Earning</span><span class="fill"></span><span id="lblNetEarningAll" class="font-bold">RM 0.00</span></div>
+            <div class="dotted-row"><span>Tip Received</span><span class="fill"></span><span id="lblTipReceivedAll" class="font-bold" style="color:var(--sage-dark)">RM 0.00</span></div>
+            <div class="dotted-row"><span>Incentive</span><span class="fill"></span><span id="lblIncentiveAll" class="font-bold" style="color:var(--sage-dark)">RM 0.00</span></div>
+            <div class="dotted-row"><span>Expense</span><span class="fill"></span><span id="lblExpensesAll" class="font-bold" style="color:var(--rose-dark)">RM 0.00</span></div>
+          </div>
         </div>
       </div>
 
