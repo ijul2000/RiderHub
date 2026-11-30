@@ -272,7 +272,6 @@ let pendingPayload = null;
       let tipsSum = 0, tipReceivedSum = 0, incentiveSum = 0, fuelSum = 0, lainSum = 0;
       let grabEarningSum = 0, shopeeEarningSum = 0, foodpandaEarningSum = 0;
       let netEarningResult = 0, totalExpenseSum = 0;
-      let remainingSaving = 0, remainingLoan = 0;
       let showBlankExpenseAllocation = false;
 
       if (selectedPlatform === "ALL") {
@@ -347,42 +346,18 @@ let pendingPayload = null;
 
       lastFilteredLogs = filteredLogs; // BARU: simpan untuk dipakai oleh modal "Lihat Semua"
 
-      // BARU: Allocation Remaining (Saving/Loan) sentiasa dikira dari SEMUA data (all month/year/platform)
-      // — tidak terjejas oleh filter di atas, walaupun Month/Year/Platform ditukar.
-      // KINI guna kaedah yang SAMA dengan Allocation Remaining (bulan): jumlah savingRemaining/loanRemaining
-      // FIFO per-bulan untuk SEMUA bulan/tahun. Nilai pool = jumlah tepat semua bucket bulan (dalam sen),
-      // jadi sama persis dengan Allocation Remaining (bulan) bila period = ALL MONTHS.
-      const allocationAllTime = calculateAllocationRemainingForPeriod_("ALL", "ALL");
-      remainingSaving = allocationAllTime.saving;
-      remainingLoan = allocationAllTime.loan;
-
       document.getElementById('lblWorkingDays').innerText = Object.keys(uniqueWorkingDates).length + " Days";
 
       document.getElementById('lblNetEarning').innerText = "RM " + fmt2_(netEarningResult);
       document.getElementById('lblTipReceived').innerText = "RM " + fmt2_(tipReceivedSum);
       document.getElementById('lblIncentive').innerText = "RM " + fmt2_(incentiveSum);
       document.getElementById('lblExpenses').innerText = showBlankExpenseAllocation ? "-" : ("RM " + fmt2_(totalExpenseSum));
-      document.getElementById('lblSaving').innerText = "RM " + fmt2_(remainingSaving);
-      document.getElementById('lblLoan').innerText = "RM " + fmt2_(remainingLoan);
-
-      // BARU: paparkan Allocation Remaining khusus bulan/tahun yang ditapis (PERIOD di atas)
-      const allocationForPeriod = calculateAllocationRemainingForPeriod_(selectedMonth, selectedYear);
-      document.getElementById('lblSavingMonth').innerText = "RM " + fmt2_(allocationForPeriod.saving);
-      document.getElementById('lblLoanMonth').innerText = "RM " + fmt2_(allocationForPeriod.loan);
-
-      let periodLabel;
-      if (selectedMonth === "ALL" && selectedYear === "ALL") periodLabel = "ALL MONTHS";
-      else if (selectedMonth === "ALL") periodLabel = selectedYear;
-      else if (selectedYear === "ALL") periodLabel = monthNames[Number(selectedMonth)].toUpperCase();
-      else periodLabel = monthNames[Number(selectedMonth)].toUpperCase() + " " + selectedYear;
-      document.getElementById('lblAllocMonthPeriod').innerText = periodLabel;
 
       // BARU: preview terhad di resit utama
       document.getElementById('historyList').innerHTML = buildHistoryHtml(filteredLogs.slice(0, PREVIEW_LIMIT));
 
       updateCharts({
         netEarning: netEarningResult, tips: tipsSum, expenses: totalExpenseSum,
-        saving: remainingSaving, loan: remainingLoan,
         grabEarning: grabEarningSum, shopeeEarning: shopeeEarningSum, foodpandaEarning: foodpandaEarningSum
       });
     }
@@ -669,44 +644,6 @@ let pendingPayload = null;
           ['Expense', document.getElementById('lblExpenses').innerText]
         ];
         earningsRows.forEach(row => {
-          doc.text(row[0], marginX, y);
-          doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
-          y += 15;
-        });
-        y += 8;
-
-        // BARU: ALLOCATION REMAINING (BULAN) SECTION — sepadan dengan PERIOD filter semasa
-        doc.setFont('courier', 'bold');
-        doc.setFontSize(10);
-        doc.text('ALLOCATION REMAINING (' + document.getElementById('lblAllocMonthPeriod').innerText + ')', marginX, y);
-        y += 16;
-
-        doc.setFont('courier', 'normal');
-        doc.setFontSize(9);
-        const allocationMonthRows = [
-          ['Saving (30%)', document.getElementById('lblSavingMonth').innerText],
-          ['Loan (70%)', document.getElementById('lblLoanMonth').innerText]
-        ];
-        allocationMonthRows.forEach(row => {
-          doc.text(row[0], marginX, y);
-          doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
-          y += 15;
-        });
-        y += 8;
-
-        // ALLOCATION REMAINING (POOL) SECTION
-        doc.setFont('courier', 'bold');
-        doc.setFontSize(10);
-        doc.text('ALLOCATION REMAINING (POOL)', marginX, y);
-        y += 16;
-
-        doc.setFont('courier', 'normal');
-        doc.setFontSize(9);
-        const allocationRows = [
-          ['Saving (30%)', document.getElementById('lblSaving').innerText],
-          ['Loan (70%)', document.getElementById('lblLoan').innerText]
-        ];
-        allocationRows.forEach(row => {
           doc.text(row[0], marginX, y);
           doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
           y += 15;
