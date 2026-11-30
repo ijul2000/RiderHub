@@ -239,6 +239,34 @@ let pendingPayload = null;
       };
     }
 
+    // BARU: EARNINGS (POOL) — Net Earning / Tip Received / Incentive / Expense dikira dari SEMUA data
+    // (semua bulan, semua tahun, semua platform). Sama macam Allocation Remaining (POOL): TIDAK terjejas
+    // oleh filter Month/Year/Platform. Formula Net Earning & Expense sama dengan paparan EARNINGS (ALL platform),
+    // cuma skop tempohnya ALL/ALL — jadi Net Earning (pool) = Saving (pool) + Loan (pool).
+    function calculateEarningsAllTime_() {
+      let rawNetSum = 0, tipsSum = 0, tipReceivedSum = 0, incentiveSum = 0, fuelSum = 0, lainSum = 0;
+      masterCachedHistoryLogs.forEach(log => {
+        rawNetSum += log.netEarningRaw;
+        tipsSum += log.tipsRaw;
+        tipReceivedSum += log.tipReceivedRaw || 0;
+        incentiveSum += log.incentiveRaw || 0;
+        fuelSum += log.fuelRaw;
+        lainSum += log.lainRaw || 0;
+      });
+      rawNetSum += tipsSum;
+
+      // Saving/Loan "terpakai" ikut FIFO untuk semua bulan/tahun
+      const usage = sumMonthlyAllocationUsage_("ALL", "ALL");
+      const totalExpense = fuelSum + usage.usedSaving + usage.usedLoan + lainSum;
+
+      return {
+        netEarning: toCents_(rawNetSum - totalExpense) / 100,
+        tipReceived: tipReceivedSum,
+        incentive: incentiveSum,
+        expense: totalExpense
+      };
+    }
+
     // BARU: Allocation Remaining KHUSUS BULAN — jumlahkan savingRemaining/loanRemaining (dari FIFO
     // monthlyAllocationRemaining) untuk bulan/tahun yang sepadan dengan filter PERIOD semasa.
     // Ini berasingan & TIDAK sama dengan calculateAllocationRemainingAllTime_() (pool keseluruhan).
@@ -364,6 +392,13 @@ let pendingPayload = null;
       document.getElementById('lblExpenses').innerText = showBlankExpenseAllocation ? "-" : ("RM " + fmt2_(totalExpenseSum));
       document.getElementById('lblSaving').innerText = "RM " + fmt2_(remainingSaving);
       document.getElementById('lblLoan').innerText = "RM " + fmt2_(remainingLoan);
+
+      // BARU: EARNINGS (POOL) — sentiasa semua data, tak ikut filter
+      const earningsAllTime = calculateEarningsAllTime_();
+      document.getElementById('lblNetEarningPool').innerText = "RM " + fmt2_(earningsAllTime.netEarning);
+      document.getElementById('lblTipReceivedPool').innerText = "RM " + fmt2_(earningsAllTime.tipReceived);
+      document.getElementById('lblIncentivePool').innerText = "RM " + fmt2_(earningsAllTime.incentive);
+      document.getElementById('lblExpensesPool').innerText = "RM " + fmt2_(earningsAllTime.expense);
 
       // BARU: paparkan Allocation Remaining khusus bulan/tahun yang ditapis (PERIOD di atas)
       const allocationForPeriod = calculateAllocationRemainingForPeriod_(selectedMonth, selectedYear);
@@ -688,6 +723,27 @@ let pendingPayload = null;
           ['Loan (70%)', document.getElementById('lblLoanMonth').innerText]
         ];
         allocationMonthRows.forEach(row => {
+          doc.text(row[0], marginX, y);
+          doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
+          y += 15;
+        });
+        y += 8;
+
+        // BARU: EARNINGS (POOL) SECTION
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(10);
+        doc.text('EARNINGS (POOL)', marginX, y);
+        y += 16;
+
+        doc.setFont('courier', 'normal');
+        doc.setFontSize(9);
+        const earningsPoolRows = [
+          ['Net Earning', document.getElementById('lblNetEarningPool').innerText],
+          ['Tip Received', document.getElementById('lblTipReceivedPool').innerText],
+          ['Incentive', document.getElementById('lblIncentivePool').innerText],
+          ['Expense', document.getElementById('lblExpensesPool').innerText]
+        ];
+        earningsPoolRows.forEach(row => {
           doc.text(row[0], marginX, y);
           doc.text(row[1], pageWidth - marginX, y, { align: 'right' });
           y += 15;
