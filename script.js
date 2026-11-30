@@ -4,6 +4,7 @@ let pendingPayload = null;
     let masterCachedHistoryLogs = [];
     let lastFilteredLogs = []; // BARU: simpan senarai terkini yang dah difilter, dipakai oleh modal "Lihat Semua"
     let monthlyAllocationRemaining = []; // BARU: breakdown Saving/Loan per bulan+tahun (FIFO) — HIDDEN, tak dipaparkan di UI buat masa ini
+    let monthlyLegacyAllocation = []; // Kiraan asal (Saving 30% / Loan 70% FIFO) — dipakai oleh EARNINGS ikut period sahaja
 
     // BARU: kira & papar duit dalam UNIT SEN (integer) sepenuhnya — elak terus isu floating-point
     // JS (cth 165.56000000000001) yang buat .toFixed() nampak macam "bundar". POTONG (truncate)
@@ -84,6 +85,7 @@ let pendingPayload = null;
         masterCachedHistoryLogs = res.history || [];
         buildYearFilterDropdowns();
         computeMonthlyAllocationRemaining_(); // BARU: bina breakdown Saving/Loan per bulan (FIFO) — hidden
+        computeLegacyMonthlyAllocation_(); // kiraan asal untuk EARNINGS (period)
         syncDashboardCalculations();
       }).catch(function(err) {
         showToast("Failed to load data: " + err, "error");
@@ -187,6 +189,73 @@ let pendingPayload = null;
       return used;
     }
 
+    // ================== KIRAAN ASAL — EARNINGS (PERIOD) ==================
+    // Dikembalikan seperti sebelum Net Earning Pool dibuat. Saving (30%) & Loan (70%) ditolak FIFO
+    // per bulan; Fuel & Lain-Lain ditolak pada bulan ia direkod. TIDAK dipakai oleh EARNINGS (POOL).
+    function computeLegacyMonthlyAllocation_() {
+      let monthMap = {};
+      masterCachedHistoryLogs.forEach(log => {
+        let key = log.year * 100 + log.month;
+        if (!monthMap[key]) {
+          monthMap[key] = { year: log.year, month: log.month, netRaw: 0, tipsRaw: 0, fuelRaw: 0, lainRaw: 0 };
+        }
+        monthMap[key].netRaw += log.netEarningRaw;
+        monthMap[key].tipsRaw += log.tipsRaw;
+        monthMap[key].fuelRaw += log.fuelRaw;
+        monthMap[key].lainRaw += log.lainRaw || 0;
+      });
+
+      let months = Object.keys(monthMap).map(k => monthMap[k]).sort(function(a, b) {
+        return (a.year * 10000 + a.month) - (b.year * 10000 + b.month);
+      });
+
+      months.forEach(m => {
+        let netAfterFuelLain = (m.netRaw + m.tipsRaw) - m.fuelRaw - m.lainRaw;
+        m.savingGeneratedCents = toCents_(netAfterFuelLain * 0.30);
+        m.loanGeneratedCents = toCents_(netAfterFuelLain) - m.savingGeneratedCents;
+      });
+
+      let savingPoolCents = 0, loanPoolCents = 0;
+      masterCachedHistoryLogs.forEach(log => {
+        savingPoolCents += toCents_(log.savingRaw);
+        loanPoolCents += toCents_(log.loanRaw);
+      });
+
+      months.forEach(m => {
+        let usedSaving = Math.min(m.savingGeneratedCents, savingPoolCents);
+        m.savingRemainingCents = m.savingGeneratedCents - usedSaving;
+        savingPoolCents -= usedSaving;
+
+        let usedLoan = Math.min(m.loanGeneratedCents, loanPoolCents);
+        m.loanRemainingCents = m.loanGeneratedCents - usedLoan;
+        loanPoolCents -= usedLoan;
+      });
+
+      if (months.length > 0 && (savingPoolCents > 0 || loanPoolCents > 0)) {
+        let latest = months[months.length - 1];
+        latest.savingRemainingCents -= savingPoolCents;
+        latest.loanRemainingCents -= loanPoolCents;
+      }
+
+      monthlyLegacyAllocation = months.map(m => ({
+        year: m.year,
+        month: m.month,
+        savingUsed: (m.savingGeneratedCents - m.savingRemainingCents) / 100,
+        loanUsed: (m.loanGeneratedCents - m.loanRemainingCents) / 100
+      }));
+    }
+
+    function sumLegacyAllocationUsage_(selectedMonth, selectedYear) {
+      let usedSaving = 0, usedLoan = 0;
+      monthlyLegacyAllocation.forEach(m => {
+        if (selectedMonth !== "ALL" && String(m.month) !== selectedMonth) return;
+        if (selectedYear !== "ALL" && String(m.year) !== selectedYear) return;
+        usedSaving += m.savingUsed;
+        usedLoan += m.loanUsed;
+      });
+      return { usedSaving: usedSaving, usedLoan: usedLoan };
+    }
+
     // BARU: EARNINGS (POOL) — sentiasa dikira dari SEMUA data (semua bulan, tahun & platform),
     // tidak terjejas oleh filter Month/Year/Platform. Expense = Fuel + semua pengeluaran (FIFO pool).
     function calculateEarningsPool_() {
@@ -259,11 +328,9 @@ let pendingPayload = null;
         // BARU: Net Earning kini termasuk Tip Received sekali
         rawNetEarningSum += tipsSum;
 
-        // BARU: pengeluaran (Lain-Lain/Saving/Loan) ditolak ikut FIFO pool — bulan yang sepadan dengan
-        // filter semasa, bukan semestinya bulan withdraw direkod. Fuel ditolak pada bulan sendiri.
-        const withdrawUsed = sumMonthlyAllocationUsage_(selectedMonth, selectedYear);
-
-        totalExpenseSum = fuelSum + withdrawUsed;
+        // Kiraan asal: Saving/Loan ikut FIFO per bulan; Fuel & Lain-Lain pada bulan direkod.
+        const allocUsage = sumLegacyAllocationUsage_(selectedMonth, selectedYear);
+        totalExpenseSum = fuelSum + allocUsage.usedSaving + allocUsage.usedLoan + lainSum;
         netEarningResult = rawNetEarningSum - totalExpenseSum;
 
         let netEarningCents_ = toCents_(netEarningResult);
