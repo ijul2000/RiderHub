@@ -312,7 +312,8 @@ let pendingPayload = null;
       const totalExpense = fifoAll.usedCents / 100;
 
       return {
-        netEarning: (fifoAll.earnedCents - fifoAll.usedCents) / 100,
+        netEarning: fifoAll.earnedCents / 100,
+        balance: (fifoAll.earnedCents - fifoAll.usedCents) / 100,
         tipReceived: tipReceivedSum,
         incentive: incentiveSum,
         expense: totalExpense
@@ -351,7 +352,7 @@ let pendingPayload = null;
       let filteredLogs;
       let tipsSum = 0, tipReceivedSum = 0, incentiveSum = 0, fuelSum = 0, lainSum = 0;
       let grabEarningSum = 0, shopeeEarningSum = 0, foodpandaEarningSum = 0;
-      let netEarningResult = 0, totalExpenseSum = 0;
+      let netEarningResult = 0, totalExpenseSum = 0, balanceResult = null;
       let remainingSaving = 0, remainingLoan = 0;
       let showBlankExpenseAllocation = false;
 
@@ -390,7 +391,10 @@ let pendingPayload = null;
         // ialah bahagian yang jatuh pada bulan/tahun dalam filter, bukan bulan withdrawal direkod.
         const fifoPeriod = sumMonthlyEarningsFifo_(selectedMonth, selectedYear);
         totalExpenseSum = fifoPeriod.usedCents / 100;
-        netEarningResult = (fifoPeriod.earnedCents - fifoPeriod.usedCents) / 100;
+        // Net Earning = apa yang DIPEROLEH pada bulan deposit dimasukkan (tak berubah ikut withdrawal bulan lain).
+        // Baki selepas withdrawal FIFO dipaparkan berasingan pada baris Balance.
+        netEarningResult = fifoPeriod.earnedCents / 100;
+        balanceResult = (fifoPeriod.earnedCents - fifoPeriod.usedCents) / 100;
 
         // NOTA: Saving/Loan (ALLOCATION REMAINING di bawah) TIDAK dikira di sini ikut period yang
         // difilter — kini sentiasa diambil dari calculateAllocationRemainingAllTime_() (semua
@@ -438,6 +442,7 @@ let pendingPayload = null;
       document.getElementById('lblTipReceived').innerText = "RM " + fmt2_(tipReceivedSum);
       document.getElementById('lblIncentive').innerText = "RM " + fmt2_(incentiveSum);
       document.getElementById('lblExpenses').innerText = showBlankExpenseAllocation ? "-" : ("RM " + fmt2_(totalExpenseSum));
+      document.getElementById('lblBalance').innerText = balanceResult === null ? "-" : ("RM " + fmt2_(balanceResult));
 
       // BARU: EARNINGS (POOL) — sentiasa semua data, tak ikut filter
       const earningsAllTime = calculateEarningsAllTime_();
@@ -445,6 +450,7 @@ let pendingPayload = null;
       document.getElementById('lblTipReceivedPool').innerText = "RM " + fmt2_(earningsAllTime.tipReceived);
       document.getElementById('lblIncentivePool').innerText = "RM " + fmt2_(earningsAllTime.incentive);
       document.getElementById('lblExpensesPool').innerText = "RM " + fmt2_(earningsAllTime.expense);
+      document.getElementById('lblBalancePool').innerText = "RM " + fmt2_(earningsAllTime.balance);
 
       // BARU: preview terhad di resit utama
       document.getElementById('historyList').innerHTML = buildHistoryHtml(filteredLogs.slice(0, PREVIEW_LIMIT));
@@ -735,7 +741,8 @@ let pendingPayload = null;
           ['Net Earning', document.getElementById('lblNetEarning').innerText],
           ['Tip Received', document.getElementById('lblTipReceived').innerText],
           ['Incentive', document.getElementById('lblIncentive').innerText],
-          ['Expense', document.getElementById('lblExpenses').innerText]
+          ['Expense', document.getElementById('lblExpenses').innerText],
+          ['Balance', document.getElementById('lblBalance').innerText]
         ];
         earningsRows.forEach(row => {
           doc.text(row[0], marginX, y);
@@ -756,7 +763,8 @@ let pendingPayload = null;
           ['Net Earning', document.getElementById('lblNetEarningPool').innerText],
           ['Tip Received', document.getElementById('lblTipReceivedPool').innerText],
           ['Incentive', document.getElementById('lblIncentivePool').innerText],
-          ['Expense', document.getElementById('lblExpensesPool').innerText]
+          ['Expense', document.getElementById('lblExpensesPool').innerText],
+          ['Balance', document.getElementById('lblBalancePool').innerText]
         ];
         earningsPoolRows.forEach(row => {
           doc.text(row[0], marginX, y);
