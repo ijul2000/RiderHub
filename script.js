@@ -258,6 +258,22 @@ let pendingPayload = null;
 
       }
 
+      // BARU: jumlah Deposit / Tip / Incentive untuk SETIAP platform (ikut filter bulan & tahun)
+      const platformStats = {
+        GrabFood:   { deposit: 0, tip: 0, incentive: 0 },
+        ShopeeFood: { deposit: 0, tip: 0, incentive: 0 },
+        FoodPanda:  { deposit: 0, tip: 0, incentive: 0 }
+      };
+      periodLogs.forEach(log => {
+        if (log.type !== "Deposit") return;
+        if (selectedPlatform !== "ALL" && log.category !== selectedPlatform) return;
+        const p = platformStats[log.category];
+        if (!p) return;
+        p.deposit   += log.netEarningRaw || 0;
+        p.tip       += log.tipReceivedRaw || 0;
+        p.incentive += log.incentiveRaw || 0;
+      });
+
       lastFilteredLogs = filteredLogs; // BARU: simpan untuk dipakai oleh modal "Lihat Semua"
 
       document.getElementById('lblWorkingDays').innerText = Object.keys(uniqueWorkingDates).length + " Days";
@@ -277,7 +293,8 @@ let pendingPayload = null;
 
       updateCharts({
         netEarning: netEarningResult, tips: tipsSum, expenses: totalExpenseSum,
-        grabEarning: grabEarningSum, shopeeEarning: shopeeEarningSum, foodpandaEarning: foodpandaEarningSum
+        grabEarning: grabEarningSum, shopeeEarning: shopeeEarningSum, foodpandaEarning: foodpandaEarningSum,
+        platformStats: platformStats // BARU
       });
     }
 
@@ -366,22 +383,37 @@ let pendingPayload = null;
     }
 
     function updateCharts(data) {
-      const colors = { sage:'#9CAF88', sageLight:'#c9d6bd', rose:'#d9a5a0', slate:'#a7b4c4', slateLight:'#c6d0da', mustard:'#d9b26a' };
+      const colors = { sage:'#9CAF88', mustard:'#d9b26a', slate:'#a7b4c4' };
 
       if(chartPlatformBar) chartPlatformBar.destroy();
 
-      // Bar chart Deposit (RM) setiap platform
+      // BARU: Bar chart setiap platform ada 3 bar — Total Deposit, Total Tip, Total Incentive
       var barCtx = document.getElementById('platformBarChart');
       if(barCtx) {
+        const platforms = ['GrabFood', 'ShopeeFood', 'FoodPanda'];
+        const ps = data.platformStats;
+
         chartPlatformBar = new Chart(barCtx.getContext('2d'), {
           type: 'bar',
           data: {
-            labels: ['GrabFood', 'ShopeeFood', 'FoodPanda'],
+            labels: platforms,
             datasets: [
               {
-                label: 'Deposit (RM)',
-                data: [data.grabEarning, data.shopeeEarning, data.foodpandaEarning],
+                label: 'Total Deposit',
+                data: platforms.map(p => ps[p].deposit),
                 backgroundColor: colors.sage,
+                borderRadius: 4
+              },
+              {
+                label: 'Total Tip',
+                data: platforms.map(p => ps[p].tip),
+                backgroundColor: colors.mustard,
+                borderRadius: 4
+              },
+              {
+                label: 'Total Incentive',
+                data: platforms.map(p => ps[p].incentive),
+                backgroundColor: colors.slate,
                 borderRadius: 4
               }
             ]
@@ -390,11 +422,15 @@ let pendingPayload = null;
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-              legend: { display: false },
+              legend: {
+                display: true,
+                position: 'bottom',
+                labels: { font: { size: 9 }, boxWidth: 10, boxHeight: 10 }
+              },
               tooltip: {
                 callbacks: {
                   label: function(ctx) {
-                    return 'Deposit: RM ' + Number(ctx.parsed.y).toFixed(2);
+                    return ctx.dataset.label + ': RM ' + Number(ctx.parsed.y).toFixed(2);
                   }
                 }
               }
