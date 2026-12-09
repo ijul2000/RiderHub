@@ -403,27 +403,27 @@ let pendingPayload = null;
                 data: platforms.map(p => ps[p].deposit),
                 backgroundColor: colors.sage,
                 borderRadius: 4,
-                barPercentage: 1,
+                barPercentage: 2,
                 categoryPercentage: 0.7,
-                maxBarThickness: 22
+                maxBarThickness: 30
               },
               {
                 label: 'Total Tip',
                 data: platforms.map(p => ps[p].tip),
                 backgroundColor: colors.mustard,
                 borderRadius: 4,
-                barPercentage: 1,
+                barPercentage: 2,
                 categoryPercentage: 0.7,
-                maxBarThickness: 22
+                maxBarThickness: 30
               },
               {
                 label: 'Total Incentive',
                 data: platforms.map(p => ps[p].incentive),
                 backgroundColor: colors.slate,
                 borderRadius: 4,
-                barPercentage: 0.5,
+                barPercentage: 2,
                 categoryPercentage: 0.7,
-                maxBarThickness: 25
+                maxBarThickness: 30
               }
             ]
           },
