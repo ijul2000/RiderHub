@@ -421,9 +421,9 @@ let pendingPayload = null;
                 data: platforms.map(p => ps[p].incentive),
                 backgroundColor: colors.slate,
                 borderRadius: 4,
-                barPercentage: 1,
+                barPercentage: 0.5,
                 categoryPercentage: 0.7,
-                maxBarThickness: 22
+                maxBarThickness: 25
               }
             ]
           },
