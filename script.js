@@ -405,7 +405,7 @@ let pendingPayload = null;
                 borderRadius: 4,
                 barPercentage: 2.5,
                 categoryPercentage: 0.7,
-                maxBarThickness: 30
+                maxBarThickness: 40
               },
               {
                 label: 'Total Tip',
@@ -414,7 +414,7 @@ let pendingPayload = null;
                 borderRadius: 4,
                 barPercentage: 2.5,
                 categoryPercentage: 0.7,
-                maxBarThickness: 30
+                maxBarThickness: 40
               },
               {
                 label: 'Total Incentive',
@@ -423,7 +423,7 @@ let pendingPayload = null;
                 borderRadius: 4,
                 barPercentage: 2.5,
                 categoryPercentage: 0.7,
-                maxBarThickness: 30
+                maxBarThickness: 40
               }
             ]
           },
